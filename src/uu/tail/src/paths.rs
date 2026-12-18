@@ -11,6 +11,8 @@ use std::fs::{File, Metadata};
 use std::io::{Seek, SeekFrom};
 #[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
+#[cfg(target_os = "naos")]
+use std::os::naos::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use uucore::error::UResult;
 
@@ -188,6 +190,8 @@ impl MetadataExtTail for Metadata {
     }
 
     fn file_id_eq(&self, _other: &Metadata) -> bool {
+        #[cfg(target_os = "naos")]
+        return self.dev() == _other.dev() && self.ino() == _other.ino();
         #[cfg(unix)]
         {
             self.ino().eq(&_other.ino())

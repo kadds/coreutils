@@ -472,6 +472,8 @@ pub fn uu_app() -> Command {
     const POLLING_HELP: &str = "Disable 'inotify' support and use polling instead";
     #[cfg(all(unix, not(target_os = "linux")))]
     const POLLING_HELP: &str = "Disable 'kqueue' support and use polling instead";
+    #[cfg(target_os = "naos")]
+    const POLLING_HELP: &str = "Use filesystem polling";
     #[cfg(target_os = "windows")]
     const POLLING_HELP: &str = "Disable 'ReadDirectoryChanges' support and use polling instead";
 

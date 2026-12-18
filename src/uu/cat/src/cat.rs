@@ -350,13 +350,13 @@ fn cat_path(
     match get_input_type(path)? {
         InputType::StdIn => {
             let stdin = io::stdin();
-            let in_info = FileInformation::from_file(&stdin)?;
+            let in_info = FileInformation::from_file(&stdin).ok();
             let mut handle = InputHandle {
                 reader: stdin,
                 is_interactive: std::io::stdin().is_terminal(),
             };
             if let Some(out_info) = out_info {
-                if in_info == *out_info && is_appending() {
+                if in_info.as_ref() == Some(out_info) && is_appending() {
                     return Err(CatError::OutputIsInput);
                 }
             }

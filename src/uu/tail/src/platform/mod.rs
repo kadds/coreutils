@@ -19,3 +19,16 @@ mod unix;
 
 #[cfg(windows)]
 mod windows;
+
+#[cfg(target_os = "naos")]
+pub type Pid = i32;
+
+#[cfg(target_os = "naos")]
+pub struct ProcessChecker;
+#[cfg(target_os = "naos")]
+impl ProcessChecker {
+    pub fn new(_: Pid) -> Self { Self }
+    pub fn is_dead(&mut self) -> bool { false }
+}
+#[cfg(target_os = "naos")]
+pub fn supports_pid_checks(_: Pid) -> bool { false }

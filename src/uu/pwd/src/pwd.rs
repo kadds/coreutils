@@ -23,14 +23,14 @@ fn physical_path() -> io::Result<PathBuf> {
 
     // On Unix, getcwd() must return the physical path:
     // https://pubs.opengroup.org/onlinepubs/9699919799/functions/getcwd.html
-    #[cfg(unix)]
+    #[cfg(any(unix, target_os = "naos"))]
     {
         env::current_dir()
     }
 
     // On Windows we have to resolve it.
     // On other systems we also resolve it, just in case.
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, target_os = "naos")))]
     {
         env::current_dir().and_then(|path| path.canonicalize())
     }
@@ -78,10 +78,13 @@ fn logical_path() -> io::Result<PathBuf> {
             }
 
             // Finally, check if it matches the directory we're in.
-            #[cfg(unix)]
+            #[cfg(any(unix, target_os = "naos"))]
             {
                 use std::fs::metadata;
+                #[cfg(unix)]
                 use std::os::unix::fs::MetadataExt;
+                #[cfg(target_os = "naos")]
+                use std::os::naos::fs::MetadataExt;
                 match (metadata(path), metadata(".")) {
                     (Ok(info1), Ok(info2)) => {
                         info1.dev() == info2.dev() && info1.ino() == info2.ino()
@@ -90,7 +93,7 @@ fn logical_path() -> io::Result<PathBuf> {
                 }
             }
 
-            #[cfg(not(unix))]
+            #[cfg(not(any(unix, target_os = "naos")))]
             {
                 use std::fs::canonicalize;
                 match (canonicalize(path), canonicalize(".")) {

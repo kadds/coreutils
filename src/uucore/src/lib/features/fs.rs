@@ -43,9 +43,51 @@ macro_rules! has {
 pub struct FileInformation(
     #[cfg(unix)] nix::sys::stat::FileStat,
     #[cfg(windows)] winapi_util::file::Information,
+    #[cfg(target_os = "naos")] fs::Metadata,
 );
 
+#[cfg(target_os = "naos")]
+use std::os::naos::fs::MetadataExt;
+
+#[cfg(target_os = "naos")]
+pub trait FileMetadata {
+    fn metadata(&self) -> IOResult<fs::Metadata>;
+}
+
+#[cfg(target_os = "naos")]
+impl FileMetadata for fs::File {
+    fn metadata(&self) -> IOResult<fs::Metadata> {
+        fs::File::metadata(self)
+    }
+}
+
+#[cfg(target_os = "naos")]
+impl FileMetadata for std::io::Stdin {
+    fn metadata(&self) -> IOResult<fs::Metadata> {
+        std::os::naos::fs::metadata_fd(0)
+    }
+}
+
+#[cfg(target_os = "naos")]
+impl FileMetadata for std::io::Stdout {
+    fn metadata(&self) -> IOResult<fs::Metadata> {
+        std::os::naos::fs::metadata_fd(1)
+    }
+}
+
+#[cfg(target_os = "naos")]
+impl PartialEq for FileInformation {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.dev() == other.0.dev() && self.0.ino() == other.0.ino()
+    }
+}
+
 impl FileInformation {
+    #[cfg(target_os = "naos")]
+    pub fn from_file(file: &impl FileMetadata) -> IOResult<Self> {
+        file.metadata().map(Self)
+    }
+
     /// Get information from a currently open file
     #[cfg(unix)]
     pub fn from_file(file: &impl AsRawFd) -> IOResult<Self> {
@@ -65,6 +107,10 @@ impl FileInformation {
     /// If `path` points to a symlink and `dereference` is true, information about
     /// the link's target will be returned.
     pub fn from_path(path: impl AsRef<Path>, dereference: bool) -> IOResult<Self> {
+        #[cfg(target_os = "naos")]
+        {
+            if dereference { fs::metadata(path) } else { fs::symlink_metadata(path) }.map(Self)
+        }
         #[cfg(unix)]
         {
             let stat = if dereference {
@@ -92,6 +138,8 @@ impl FileInformation {
     }
 
     pub fn file_size(&self) -> u64 {
+        #[cfg(target_os = "naos")]
+        return self.0.len();
         #[cfg(unix)]
         {
             assert!(self.0.st_size >= 0, "File size is negative");
@@ -109,6 +157,8 @@ impl FileInformation {
     }
 
     pub fn number_of_links(&self) -> u64 {
+        #[cfg(target_os = "naos")]
+        return self.0.nlink();
         #[cfg(all(
             unix,
             not(target_vendor = "apple"),
@@ -150,6 +200,9 @@ impl FileInformation {
         return self.0.number_of_links();
     }
 
+    #[cfg(target_os = "naos")]
+    pub fn inode(&self) -> u64 { self.0.ino() }
+
     #[cfg(unix)]
     pub fn inode(&self) -> u64 {
         #[cfg(all(
@@ -185,6 +238,8 @@ impl Eq for FileInformation {}
 
 impl Hash for FileInformation {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        #[cfg(target_os = "naos")]
+        { self.0.dev().hash(state); self.0.ino().hash(state); }
         #[cfg(unix)]
         {
             self.0.st_dev.hash(state);
@@ -423,7 +478,32 @@ pub fn canonicalize<P: AsRef<Path>>(
     Ok(result)
 }
 
-#[cfg(not(unix))]
+#[cfg(target_os = "naos")]
+pub fn display_permissions(metadata: &fs::Metadata, display_file_type: bool) -> String {
+    let mode = metadata.mode();
+    let mut result = String::new();
+    if display_file_type {
+        result.push(match mode & 0o170000 {
+            0o040000 => 'd',
+            0o120000 => 'l',
+            0o060000 => 'b',
+            0o020000 => 'c',
+            0o010000 => 'p',
+            0o140000 => 's',
+            _ => '-',
+        });
+    }
+    for (shift, special, set, unset) in [(6, 0o4000, 's', 'S'), (3, 0o2000, 's', 'S'), (0, 0o1000, 't', 'T')] {
+        result.push(if mode & (4 << shift) != 0 { 'r' } else { '-' });
+        result.push(if mode & (2 << shift) != 0 { 'w' } else { '-' });
+        let executable = mode & (1 << shift) != 0;
+        result.push(if mode & special != 0 { if executable { set } else { unset } }
+            else if executable { 'x' } else { '-' });
+    }
+    result
+}
+
+#[cfg(not(any(unix, target_os = "naos")))]
 /// Display the permissions of a file
 pub fn display_permissions(metadata: &fs::Metadata, display_file_type: bool) -> String {
     let write = if metadata.permissions().readonly() {
@@ -634,7 +714,7 @@ pub fn is_symlink_loop(path: &Path) -> bool {
     false
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "naos")))]
 // Hard link comparison is not supported on non-Unix platforms
 pub fn are_hardlinks_to_same_file(_source: &Path, _target: &Path) -> bool {
     false
@@ -650,7 +730,7 @@ pub fn are_hardlinks_to_same_file(_source: &Path, _target: &Path) -> bool {
 /// # Returns
 ///
 /// * `bool` - Returns `true` if the paths are hard links to the same file, and `false` otherwise.
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "naos"))]
 pub fn are_hardlinks_to_same_file(source: &Path, target: &Path) -> bool {
     let (Ok(source_metadata), Ok(target_metadata)) =
         (fs::symlink_metadata(source), fs::symlink_metadata(target))
@@ -661,7 +741,7 @@ pub fn are_hardlinks_to_same_file(source: &Path, target: &Path) -> bool {
     source_metadata.ino() == target_metadata.ino() && source_metadata.dev() == target_metadata.dev()
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "naos")))]
 pub fn are_hardlinks_or_one_way_symlink_to_same_file(_source: &Path, _target: &Path) -> bool {
     false
 }
@@ -676,7 +756,7 @@ pub fn are_hardlinks_or_one_way_symlink_to_same_file(_source: &Path, _target: &P
 /// # Returns
 ///
 /// * `bool` - Returns `true` if either of above conditions are true, and `false` otherwise.
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "naos"))]
 pub fn are_hardlinks_or_one_way_symlink_to_same_file(source: &Path, target: &Path) -> bool {
     let (Ok(source_metadata), Ok(target_metadata)) =
         (fs::metadata(source), fs::symlink_metadata(target))
@@ -705,6 +785,11 @@ pub fn path_ends_with_terminator(path: &Path) -> bool {
         .is_some_and(|&byte| byte == b'/' || byte == b'\\')
 }
 
+#[cfg(target_os = "naos")]
+pub fn path_ends_with_terminator(path: &Path) -> bool {
+    path.as_os_str().as_encoded_bytes().ends_with(b"/")
+}
+
 #[cfg(windows)]
 pub fn path_ends_with_terminator(path: &Path) -> bool {
     use std::os::windows::prelude::OsStrExt;
@@ -724,6 +809,8 @@ pub fn path_ends_with_terminator(path: &Path) -> bool {
 ///
 /// * `bool` - Returns `true` if stdin is a directory, `false` otherwise.
 pub fn is_stdin_directory(stdin: &Stdin) -> bool {
+    #[cfg(target_os = "naos")]
+    return stdin.metadata().is_ok_and(|metadata| metadata.is_dir());
     #[cfg(unix)]
     {
         use nix::sys::stat::fstat;
@@ -744,8 +831,10 @@ pub fn is_stdin_directory(stdin: &Stdin) -> bool {
 
 pub mod sane_blksize {
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
+    #[cfg(target_os = "naos")]
+    use std::os::naos::fs::MetadataExt;
     use std::{fs::metadata, path::Path};
 
     pub const DEFAULT: u64 = 512;

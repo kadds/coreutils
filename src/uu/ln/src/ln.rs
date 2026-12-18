@@ -20,6 +20,8 @@ use std::fs;
 
 #[cfg(any(unix, target_os = "redox"))]
 use std::os::unix::fs::symlink;
+#[cfg(target_os = "naos")]
+use std::os::naos::fs::symlink;
 #[cfg(windows)]
 use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};

@@ -176,10 +176,13 @@ pub fn mkdir(path: &Path, recursive: bool, mode: u32, verbose: bool) -> UResult<
     create_dir(path, recursive, verbose, false, mode)
 }
 
-#[cfg(any(unix, target_os = "redox"))]
+#[cfg(any(unix, target_os = "redox", target_os = "naos"))]
 fn chmod(path: &Path, mode: u32) -> UResult<()> {
     use std::fs::{set_permissions, Permissions};
+    #[cfg(any(unix, target_os = "redox"))]
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(target_os = "naos")]
+    use std::os::naos::fs::PermissionsExt;
     let mode = Permissions::from_mode(mode);
     set_permissions(path, mode)
         .map_err_context(|| format!("cannot set permissions {}", path.quote()))
@@ -202,6 +205,9 @@ fn create_dir(
     mode: u32,
 ) -> UResult<()> {
     let path_exists = path.exists();
+    if recursive && path_exists && path.is_dir() {
+        return Ok(());
+    }
     if path_exists && !recursive {
         return Err(USimpleError::new(
             1,
@@ -245,7 +251,7 @@ fn create_dir(
                     mode | acl_perm_bits
                 }
             };
-            #[cfg(all(unix, not(target_os = "linux")))]
+            #[cfg(any(all(unix, not(target_os = "linux")), target_os = "naos"))]
             let new_mode = if is_parent {
                 (!mode::get_umask() & 0o777) | 0o300
             } else {

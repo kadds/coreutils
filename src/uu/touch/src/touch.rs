@@ -399,6 +399,24 @@ pub fn touch(files: &[InputFile], opts: &Options) -> Result<(), TouchError> {
     };
 
     for (ind, file) in files.iter().enumerate() {
+        #[cfg(target_os = "naos")]
+        if matches!(file, InputFile::Stdout) {
+            use std::fs::FileTimes;
+            use std::time::{Duration, UNIX_EPOCH};
+            let convert = |time: FileTime| {
+                let seconds = time.unix_seconds();
+                let nanos = Duration::from_nanos(time.nanoseconds() as u64);
+                if seconds < 0 { UNIX_EPOCH - Duration::from_secs(seconds.unsigned_abs()) + nanos }
+                else { UNIX_EPOCH + Duration::from_secs(seconds as u64) + nanos }
+            };
+            let mut times = FileTimes::new();
+            if opts.change_times != ChangeTimes::MtimeOnly { times = times.set_accessed(convert(atime)); }
+            if opts.change_times != ChangeTimes::AtimeOnly { times = times.set_modified(convert(mtime)); }
+            std::os::naos::fs::set_times_fd(1, times).map_err(|error| TouchError::TouchFileError {
+                path: PathBuf::from("-"), index: ind, error: error.into(),
+            })?;
+            continue;
+        }
         let (path, is_stdout) = match file {
             InputFile::Stdout => (Cow::Owned(pathbuf_from_stdout()?), true),
             InputFile::Path(path) => (Cow::Borrowed(path), false),
@@ -700,6 +718,8 @@ fn parse_timestamp(s: &str) -> UResult<FileTime> {
 /// On Windows, uses GetFinalPathNameByHandleW to attempt to get the path
 /// from the stdout handle.
 fn pathbuf_from_stdout() -> Result<PathBuf, TouchError> {
+    #[cfg(target_os = "naos")]
+    return Ok(PathBuf::from("-"));
     #[cfg(all(unix, not(target_os = "android")))]
     {
         Ok(PathBuf::from("/dev/stdout"))

@@ -13,7 +13,7 @@
 // this conversion needs to be done only once in the beginning and at the end.
 
 use std::ffi::OsString;
-#[cfg(not(target_os = "windows"))]
+#[cfg(unix)]
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 #[cfg(target_os = "windows")]
 use std::os::windows::prelude::*;
@@ -99,10 +99,12 @@ impl<'a> Convert<OsString, Cow<'a, NativeIntStr>> for NCvt {
             Cow::Owned(f.encode_wide().collect())
         }
 
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(unix)]
         {
             Cow::Owned(f.into_vec())
         }
+        #[cfg(target_os = "naos")]
+        { Cow::Owned(f.into_encoded_bytes()) }
     }
 }
 
@@ -138,10 +140,10 @@ pub fn to_native_int_representation(input: &OsStr) -> Cow<'_, NativeIntStr> {
         Cow::Owned(input.encode_wide().collect())
     }
 
-    #[cfg(not(target_os = "windows"))]
-    {
-        Cow::Borrowed(input.as_bytes())
-    }
+    #[cfg(unix)]
+    { Cow::Borrowed(input.as_bytes()) }
+    #[cfg(target_os = "naos")]
+    { Cow::Borrowed(input.as_encoded_bytes()) }
 }
 
 #[allow(clippy::needless_pass_by_value)] // needed on windows
@@ -151,13 +153,18 @@ pub fn from_native_int_representation(input: Cow<'_, NativeIntStr>) -> Cow<'_, O
         Cow::Owned(OsString::from_wide(&input))
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(unix)]
     {
         match input {
             Cow::Borrowed(borrow) => Cow::Borrowed(OsStr::from_bytes(borrow)),
             Cow::Owned(own) => Cow::Owned(OsString::from_vec(own)),
         }
     }
+    #[cfg(target_os = "naos")]
+    { match input {
+        Cow::Borrowed(bytes) => Cow::Borrowed(unsafe { OsStr::from_encoded_bytes_unchecked(bytes) }),
+        Cow::Owned(bytes) => Cow::Owned(unsafe { OsString::from_encoded_bytes_unchecked(bytes) }),
+    }}
 }
 
 #[allow(clippy::needless_pass_by_value)] // needed on windows
@@ -167,10 +174,10 @@ pub fn from_native_int_representation_owned(input: NativeIntString) -> OsString 
         OsString::from_wide(&input)
     }
 
-    #[cfg(not(target_os = "windows"))]
-    {
-        OsString::from_vec(input)
-    }
+    #[cfg(unix)]
+    { OsString::from_vec(input) }
+    #[cfg(target_os = "naos")]
+    { unsafe { OsString::from_encoded_bytes_unchecked(input) } }
 }
 
 pub fn get_single_native_int_value(c: &char) -> Option<NativeCharInt> {

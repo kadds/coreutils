@@ -115,7 +115,7 @@ fn remove_single(path: &Path, opts: Opts) -> Result<(), Error<'_>> {
 }
 
 // POSIX: https://pubs.opengroup.org/onlinepubs/009696799/functions/rmdir.html
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "naos")))]
 const NOT_EMPTY_CODES: &[i32] = &[libc::ENOTEMPTY, libc::EEXIST];
 
 // 145 is ERROR_DIR_NOT_EMPTY, determined experimentally.
@@ -126,7 +126,7 @@ const NOT_EMPTY_CODES: &[i32] = &[145];
 // not empty.
 // This is a subset of the error codes listed in rmdir(2) from the Linux man-pages
 // project. Maybe other systems have additional codes that apply?
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "naos")))]
 const PERHAPS_EMPTY_CODES: &[i32] = &[libc::EACCES, libc::EBUSY, libc::EPERM, libc::EROFS];
 
 // Probably incomplete, I can't find a list of possible errors for
@@ -135,6 +135,11 @@ const PERHAPS_EMPTY_CODES: &[i32] = &[libc::EACCES, libc::EBUSY, libc::EPERM, li
 const PERHAPS_EMPTY_CODES: &[i32] = &[
     5, // ERROR_ACCESS_DENIED, found experimentally.
 ];
+
+#[cfg(target_os = "naos")]
+const NOT_EMPTY_CODES: &[i32] = &[-39, -17];
+#[cfg(target_os = "naos")]
+const PERHAPS_EMPTY_CODES: &[i32] = &[-13, -16, -1, -30];
 
 fn dir_not_empty(error: &io::Error, path: &Path) -> bool {
     if let Some(code) = error.raw_os_error() {

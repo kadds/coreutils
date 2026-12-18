@@ -25,6 +25,7 @@ pub use uucore_procs::*;
 // * cross-platform modules
 pub use crate::mods::display;
 pub use crate::mods::error;
+#[cfg(not(target_os = "naos"))]
 pub use crate::mods::io;
 pub use crate::mods::line_ending;
 pub use crate::mods::os;
@@ -84,6 +85,11 @@ pub use crate::features::perms;
 pub use crate::features::pipes;
 #[cfg(all(unix, feature = "process"))]
 pub use crate::features::process;
+#[cfg(all(target_os = "naos", feature = "process"))]
+pub mod process {
+    pub fn geteuid() -> u32 { 0 }
+    pub fn getegid() -> u32 { 0 }
+}
 #[cfg(all(unix, not(target_os = "fuchsia"), feature = "signals"))]
 pub use crate::features::signals;
 #[cfg(all(
@@ -264,7 +270,9 @@ pub fn os_str_as_bytes(os_string: &OsStr) -> mods::error::UResult<&[u8]> {
     #[cfg(unix)]
     let bytes = os_string.as_bytes();
 
-    #[cfg(not(unix))]
+    #[cfg(target_os = "naos")]
+    let bytes = os_string.as_encoded_bytes();
+    #[cfg(not(any(unix, target_os = "naos")))]
     let bytes = os_string
         .to_str()
         .ok_or_else(|| {
@@ -283,7 +291,9 @@ pub fn os_str_as_bytes_lossy(os_string: &OsStr) -> Cow<[u8]> {
     #[cfg(unix)]
     let bytes = Cow::from(os_string.as_bytes());
 
-    #[cfg(not(unix))]
+    #[cfg(target_os = "naos")]
+    let bytes = Cow::Borrowed(os_string.as_encoded_bytes());
+    #[cfg(not(any(unix, target_os = "naos")))]
     let bytes = match os_string.to_string_lossy() {
         Cow::Borrowed(slice) => Cow::from(slice.as_bytes()),
         Cow::Owned(owned) => Cow::from(owned.into_bytes()),
@@ -300,7 +310,9 @@ pub fn os_str_as_bytes_lossy(os_string: &OsStr) -> Cow<[u8]> {
 pub fn os_str_from_bytes(bytes: &[u8]) -> mods::error::UResult<Cow<'_, OsStr>> {
     #[cfg(unix)]
     let os_str = Cow::Borrowed(OsStr::from_bytes(bytes));
-    #[cfg(not(unix))]
+    #[cfg(target_os = "naos")]
+    let os_str = Cow::Borrowed(unsafe { OsStr::from_encoded_bytes_unchecked(bytes) });
+    #[cfg(not(any(unix, target_os = "naos")))]
     let os_str = Cow::Owned(OsString::from(str::from_utf8(bytes).map_err(|_| {
         mods::error::UUsageError::new(1, "Unable to transform bytes into OsStr")
     })?));
@@ -315,7 +327,9 @@ pub fn os_str_from_bytes(bytes: &[u8]) -> mods::error::UResult<Cow<'_, OsStr>> {
 pub fn os_string_from_vec(vec: Vec<u8>) -> mods::error::UResult<OsString> {
     #[cfg(unix)]
     let s = OsString::from_vec(vec);
-    #[cfg(not(unix))]
+    #[cfg(target_os = "naos")]
+    let s = unsafe { OsString::from_encoded_bytes_unchecked(vec) };
+    #[cfg(not(any(unix, target_os = "naos")))]
     let s = OsString::from(String::from_utf8(vec).map_err(|_| {
         mods::error::UUsageError::new(1, "invalid UTF-8 was detected in one or more arguments")
     })?);

@@ -7,6 +7,8 @@
 
 #[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
+#[cfg(target_os = "naos")]
+use std::os::naos::fs::MetadataExt;
 use std::{cell::OnceCell, num::IntErrorKind};
 use std::{
     cmp::Reverse,
@@ -458,7 +460,7 @@ struct LongFormat {
     author: bool,
     group: bool,
     owner: bool,
-    #[cfg(unix)]
+    #[cfg(any(unix, target_os = "naos"))]
     numeric_uid_gid: bool,
 }
 
@@ -982,13 +984,13 @@ impl Config {
             let group = !options.get_flag(options::NO_GROUP)
                 && !options.get_flag(options::format::LONG_NO_GROUP);
             let owner = !options.get_flag(options::format::LONG_NO_OWNER);
-            #[cfg(unix)]
+            #[cfg(any(unix, target_os = "naos"))]
             let numeric_uid_gid = options.get_flag(options::format::LONG_NUMERIC_UID_GID);
             LongFormat {
                 author,
                 group,
                 owner,
-                #[cfg(unix)]
+                #[cfg(any(unix, target_os = "naos"))]
                 numeric_uid_gid,
             }
         };
@@ -2685,7 +2687,15 @@ fn get_block_size(md: &Metadata, config: &Config) -> u64 {
             SizeFormat::Bytes => raw_blocks / config.block_size,
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(target_os = "naos")]
+    {
+        let raw_blocks = md.blocks() * 512;
+        match config.size_format {
+            SizeFormat::Binary | SizeFormat::Decimal => raw_blocks,
+            SizeFormat::Bytes => raw_blocks / config.block_size,
+        }
+    }
+    #[cfg(not(any(unix, target_os = "naos")))]
     {
         // no way to get block size for windows, fall-back to file size
         md.len()
@@ -3049,7 +3059,7 @@ fn display_item_long(
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "naos"))]
 fn get_inode(metadata: &Metadata) -> String {
     format!("{}", metadata.ino())
 }
@@ -3111,12 +3121,22 @@ fn display_group(metadata: &Metadata, _config: &Config) -> String {
     metadata.gid().to_string()
 }
 
-#[cfg(not(unix))]
+#[cfg(target_os = "naos")]
+fn display_uname(metadata: &Metadata, config: &Config) -> String {
+    if !config.long.numeric_uid_gid && metadata.uid() == 0 { "root".into() } else { metadata.uid().to_string() }
+}
+
+#[cfg(not(any(unix, target_os = "naos")))]
 fn display_uname(_metadata: &Metadata, _config: &Config) -> String {
     "somebody".to_string()
 }
 
-#[cfg(not(unix))]
+#[cfg(target_os = "naos")]
+fn display_group(metadata: &Metadata, config: &Config) -> String {
+    if !config.long.numeric_uid_gid && metadata.gid() == 0 { "root".into() } else { metadata.gid().to_string() }
+}
+
+#[cfg(not(any(unix, target_os = "naos")))]
 fn display_group(_metadata: &Metadata, _config: &Config) -> String {
     "somegroup".to_string()
 }
@@ -3389,6 +3409,9 @@ fn display_item_name(
 }
 
 fn create_hyperlink(name: &OsStr, path: &PathData) -> OsString {
+    #[cfg(target_os = "naos")]
+    let hostname = OsString::new();
+    #[cfg(not(target_os = "naos"))]
     let hostname = hostname::get().unwrap_or_else(|_| OsString::from(""));
     let hostname = hostname.to_string_lossy();
 
@@ -3419,19 +3442,19 @@ fn create_hyperlink(name: &OsStr, path: &PathData) -> OsString {
     ret
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, target_os = "naos")))]
 fn display_symlink_count(_metadata: &Metadata) -> String {
     // Currently not sure of how to get this on Windows, so I'm punting.
     // Git Bash looks like it may do the same thing.
     String::from("1")
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "naos"))]
 fn display_symlink_count(metadata: &Metadata) -> String {
     metadata.nlink().to_string()
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "naos"))]
 fn display_inode(metadata: &Metadata) -> String {
     get_inode(metadata)
 }

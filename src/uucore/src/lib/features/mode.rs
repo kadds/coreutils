@@ -7,7 +7,22 @@
 
 // spell-checker:ignore (vars) fperm srwx
 
+#[cfg(not(target_os = "naos"))]
 use libc::{mode_t, umask, S_IRGRP, S_IROTH, S_IRUSR, S_IWGRP, S_IWOTH, S_IWUSR};
+#[cfg(target_os = "naos")]
+use self::naos_mode::*;
+#[cfg(target_os = "naos")]
+mod naos_mode {
+    #[allow(non_camel_case_types)]
+    pub type mode_t = u32;
+    pub const S_IRUSR: u32 = 0o400;
+    pub const S_IWUSR: u32 = 0o200;
+    pub const S_IRGRP: u32 = 0o040;
+    pub const S_IWGRP: u32 = 0o020;
+    pub const S_IROTH: u32 = 0o004;
+    pub const S_IWOTH: u32 = 0o002;
+}
+
 
 pub fn parse_numeric(fperm: u32, mut mode: &str, considering_dir: bool) -> Result<u32, String> {
     let (op, pos) = parse_op(mode).map_or_else(|_| (None, 0), |(op, pos)| (Some(op), pos));
@@ -156,6 +171,10 @@ pub fn parse_mode(mode: &str) -> Result<mode_t, String> {
     result.map(|mode| mode as mode_t)
 }
 
+#[cfg(target_os = "naos")]
+pub fn get_umask() -> u32 { 0o022 }
+
+#[cfg(not(target_os = "naos"))]
 pub fn get_umask() -> u32 {
     // There's no portable way to read the umask without changing it.
     // We have to replace it and then quickly set it back, hopefully before

@@ -52,6 +52,8 @@ fn name(binary_path: &Path) -> Option<&str> {
 
 #[allow(clippy::cognitive_complexity)]
 fn main() {
+    #[cfg(target_os = "naos")]
+    naos_runtime::init_cli().unwrap_or_else(|_| process::exit(1));
     uucore::panic::mute_sigpipe_panic();
 
     let utils = util_map();

@@ -662,6 +662,8 @@ fn rename_with_fallback(
         const EXDEV: i32 = windows_sys::Win32::Foundation::ERROR_NOT_SAME_DEVICE as _;
         #[cfg(unix)]
         const EXDEV: i32 = libc::EXDEV as _;
+        #[cfg(target_os = "naos")]
+        const EXDEV: i32 = -18;
 
         // We will only copy if:
         // 1. Files are on different devices (EXDEV error)
@@ -775,6 +777,10 @@ fn rename_symlink_fallback(from: &Path, to: &Path) -> io::Result<()> {
     {
         unix::fs::symlink(path_symlink_points_to, to).and_then(|_| fs::remove_file(from))?;
     }
+    #[cfg(target_os = "naos")]
+    {
+        std::os::naos::fs::symlink(path_symlink_points_to, to).and_then(|_| fs::remove_file(from))?;
+    }
     #[cfg(windows)]
     {
         if path_symlink_points_to.exists() {
@@ -791,7 +797,7 @@ fn rename_symlink_fallback(from: &Path, to: &Path) -> io::Result<()> {
             ));
         }
     }
-    #[cfg(not(any(windows, unix)))]
+    #[cfg(not(any(windows, unix, target_os = "naos")))]
     {
         return Err(io::Error::new(
             io::ErrorKind::Other,

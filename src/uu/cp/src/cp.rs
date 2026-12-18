@@ -1689,7 +1689,11 @@ fn symlink_file(
 ) -> CopyResult<()> {
     #[cfg(not(windows))]
     {
-        std::os::unix::fs::symlink(source, dest).context(format!(
+        #[cfg(target_os = "naos")]
+        use std::os::naos::fs::symlink;
+        #[cfg(unix)]
+        use std::os::unix::fs::symlink;
+        symlink(source, dest).context(format!(
             "cannot create symlink {} to {}",
             get_filename(dest).unwrap_or("invalid file name").quote(),
             get_filename(source).unwrap_or("invalid file name").quote()

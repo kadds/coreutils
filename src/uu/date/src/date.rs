@@ -417,7 +417,7 @@ fn parse_date<S: AsRef<str> + Clone>(
 
 #[cfg(not(any(unix, windows)))]
 fn set_system_datetime(_date: DateTime<Utc>) -> UResult<()> {
-    unimplemented!("setting date not implemented (unsupported target)");
+    Err(USimpleError::new(1, "setting the date is not supported"))
 }
 
 #[cfg(target_os = "macos")]

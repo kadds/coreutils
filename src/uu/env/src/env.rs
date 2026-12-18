@@ -534,7 +534,7 @@ impl EnvAppData {
 
                     let _ = raise(signal);
                 }
-                return Err(exit.code().unwrap().into());
+                return Err(exit.code().unwrap_or(1).into());
             }
             Err(ref err) => match err.kind() {
                 io::ErrorKind::NotFound | io::ErrorKind::InvalidInput => {

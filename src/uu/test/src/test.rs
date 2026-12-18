@@ -15,6 +15,8 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
+#[cfg(target_os = "naos")]
+use std::os::naos::fs::MetadataExt;
 use uucore::display::Quotable;
 use uucore::error::{UResult, USimpleError};
 #[cfg(not(windows))]
@@ -220,9 +222,9 @@ fn files(a: &OsStr, b: &OsStr, op: &OsStr) -> ParseResult<bool> {
     };
 
     Ok(match op.to_str() {
-        #[cfg(unix)]
+        #[cfg(any(unix, target_os = "naos"))]
         Some("-ef") => f_a.ino() == f_b.ino() && f_a.dev() == f_b.dev(),
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, target_os = "naos")))]
         Some("-ef") => unimplemented!(),
         Some("-nt") => f_a.modified().unwrap() > f_b.modified().unwrap(),
         Some("-ot") => f_a.modified().unwrap() < f_b.modified().unwrap(),
@@ -234,7 +236,12 @@ fn isatty(fd: &OsStr) -> ParseResult<bool> {
     fd.to_str()
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| ParseError::InvalidInteger(fd.quote().to_string()))
-        .map(|i| unsafe { libc::isatty(i) == 1 })
+        .map(|i| {
+            #[cfg(target_os = "naos")]
+            return std::os::naos::io::is_terminal_fd(i);
+            #[cfg(not(target_os = "naos"))]
+            return unsafe { libc::isatty(i) == 1 };
+        })
 }
 
 #[derive(Eq, PartialEq)]
@@ -262,6 +269,7 @@ enum PathCondition {
 #[cfg(not(windows))]
 fn path(path: &OsStr, condition: &PathCondition) -> bool {
     use std::fs::Metadata;
+    #[cfg(unix)]
     use std::os::unix::fs::FileTypeExt;
 
     const S_ISUID: u32 = 0o4000;
@@ -297,8 +305,18 @@ fn path(path: &OsStr, condition: &PathCondition) -> bool {
     let file_type = metadata.file_type();
 
     match condition {
-        PathCondition::BlockSpecial => file_type.is_block_device(),
-        PathCondition::CharacterSpecial => file_type.is_char_device(),
+        PathCondition::BlockSpecial => {
+            #[cfg(target_os = "naos")]
+            { metadata.mode() & 0o170000 == 0o060000 }
+            #[cfg(unix)]
+            { file_type.is_block_device() }
+        },
+        PathCondition::CharacterSpecial => {
+            #[cfg(target_os = "naos")]
+            { metadata.mode() & 0o170000 == 0o020000 }
+            #[cfg(unix)]
+            { file_type.is_char_device() }
+        },
         PathCondition::Directory => file_type.is_dir(),
         PathCondition::Exists => true,
         PathCondition::ExistsModifiedLastRead => {
@@ -310,9 +328,19 @@ fn path(path: &OsStr, condition: &PathCondition) -> bool {
         PathCondition::SymLink => metadata.file_type().is_symlink(),
         PathCondition::Sticky => metadata.mode() & S_ISVTX != 0,
         PathCondition::UserOwns => metadata.uid() == geteuid(),
-        PathCondition::Fifo => file_type.is_fifo(),
+        PathCondition::Fifo => {
+            #[cfg(target_os = "naos")]
+            { metadata.mode() & 0o170000 == 0o010000 }
+            #[cfg(unix)]
+            { file_type.is_fifo() }
+        },
         PathCondition::Readable => perm(metadata, Permission::Read),
-        PathCondition::Socket => file_type.is_socket(),
+        PathCondition::Socket => {
+            #[cfg(target_os = "naos")]
+            { metadata.mode() & 0o170000 == 0o140000 }
+            #[cfg(unix)]
+            { file_type.is_socket() }
+        },
         PathCondition::NonEmpty => metadata.size() > 0,
         PathCondition::UserIdFlag => metadata.mode() & S_ISUID != 0,
         PathCondition::Writable => perm(metadata, Permission::Write),
